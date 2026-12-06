@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; connect-src 'self' ws://127.0.0.1:* ws://localhost:*; script-src 'self'">
+<title>MeshCore</title>
+<link rel="icon" href="/static/icon.svg">
+<link rel="stylesheet" href="/static/vendor/maplibre/maplibre-gl.css">
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/vendor/basemaps/basemaps.js"></script>
+<script type="module" src="/static/app.js"></script>
+</head>
+<body>
+<aside id="side">
+  <header id="node">
+    <div class="row"><span id="link-dot" class="dot"></span><strong id="node-name">MeshCore</strong></div>
+    <div id="node-meta" class="muted small"></div>
+  </header>
+  <nav id="tabs">
+    <button data-tab="chats" class="active">Chats</button>
+    <button data-tab="contacts">Contacts</button>
+    <button data-tab="map">Map</button>
+    <button data-tab="ai">AI</button>
+    <button data-tab="radio">Radio</button>
+  </nav>
+  <div id="conv-list" class="list"></div>
+</aside>
+<main>
+  <section id="tab-chats" class="tab active">
+    <div id="chat-head" class="bar"><span id="chat-title" class="muted">Pick a conversation</span>
+      <span class="spacer"></span>
+      <button id="btn-summarize" class="ghost" disabled title="Summarize with the local model">Summarize</button>
+    </div>
+    <div id="summary" class="note hidden"></div>
+    <div id="messages"></div>
+    <form id="composer" class="hidden">
+      <div id="public-warning" class="warn hidden">This is the Public channel: anyone in range reads it, and you will be asked to confirm.</div>
+      <div class="row">
+        <input id="text" autocomplete="off" maxlength="300" placeholder="Message">
+        <button type="submit" id="btn-send">Send</button>
+      </div>
+      <div class="row small muted">
+        <span id="counter"></span><span class="spacer"></span>
+        <button type="button" id="btn-draft" class="ghost small" title="Turn what you typed into a reply">AI draft</button>
+        <button type="button" id="btn-compress" class="ghost small" title="Shorten to fit">AI shorten</button>
+      </div>
+    </form>
+  </section>
+  <section id="tab-contacts" class="tab">
+    <div class="bar"><strong>Contacts</strong><span class="spacer"></span><button id="btn-refresh" class="ghost">Re-read from radio</button></div>
+    <table class="grid"><thead><tr><th>Name</th><th>Type</th><th>Route</th><th>Last advert</th><th></th></tr></thead><tbody id="contacts"></tbody></table>
+    <h3>Heard, not added</h3>
+    <p class="muted small">Adverts from nodes that are not in the radio's contact list yet (auto-add is off).</p>
+    <table class="grid"><tbody id="heard"></tbody></table>
+    <div id="node-panel" class="card hidden"></div>
+  </section>
+  <section id="tab-map" class="tab"><div id="map"></div><div id="map-note" class="note hidden"></div></section>
+  <section id="tab-ai" class="tab">
+    <div class="bar"><strong>AI</strong></div>
+    <div class="card">
+      <h3>Assist</h3>
+      <p class="muted">Draft, shorten and summarize with the local model. Nothing is sent until you press Send.</p>
+    </div>
+    <div class="card">
+      <h3>Bot <span id="bot-state" class="pill"></span></h3>
+      <p class="muted">Answers only allowlisted contacts and channels, never the Public channel. Replies start with <code id="bot-tag"></code>, are rate limited, and stop when the bot's hourly airtime share is used up.</p>
+      <label class="row"><input type="checkbox" id="bot-enabled"> Bot enabled</label>
+      <label>Allowed contacts (one key prefix per line, 12+ hex characters)<textarea id="bot-contacts" rows="3"></textarea></label>
+      <label>Allowed channels (one name per line)<textarea id="bot-channels" rows="3"></textarea></label>
+      <div class="row"><button id="bot-save">Save</button><span class="spacer"></span>
+        <button id="bot-kill" class="danger">Kill switch</button><button id="bot-revive" class="ghost">Clear kill switch</button></div>
+      <div id="bot-msg" class="small"></div>
+    </div>
+    <div class="card"><h3>Audit log</h3><table class="grid small"><tbody id="audit"></tbody></table></div>
+  </section>
+  <section id="tab-radio" class="tab">
+    <div class="bar"><strong>Radio</strong></div>
+    <div class="card"><dl id="radio-info" class="kv"></dl></div>
+    <div class="card"><h3>Airtime (last hour)</h3><dl id="airtime" class="kv"></dl></div>
+    <div class="card"><h3>Offline map</h3><dl id="maps-info" class="kv"></dl></div>
+    <div class="card"><h3>Advert</h3>
+      <p class="muted">Adverts announce your node's name and position to everyone in range.</p>
+      <div class="row"><button id="btn-advert" class="ghost">Send zero-hop advert</button><button id="btn-advert-flood" class="ghost">Send flood advert</button></div>
+    </div>
+  </section>
+</main>
+<div id="toast" class="hidden"></div>
+</body>
+</html>

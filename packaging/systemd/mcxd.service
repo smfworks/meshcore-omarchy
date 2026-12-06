@@ -1,0 +1,14 @@
+[Unit]
+Description=MeshCore daemon for Omarchy (mcxd)
+Documentation=https://github.com/smfworks/meshcore-omarchy
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/mcxd
+Restart=on-failure
+RestartSec=5
+Nice=5
+MemoryMax=768M
+
+[Install]
+WantedBy=default.target
