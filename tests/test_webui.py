@@ -3,6 +3,7 @@ and mesh text is never inserted as HTML."""
 
 import hashlib
 import re
+import subprocess
 from pathlib import Path
 
 WEBUI = Path(__file__).resolve().parents[1] / "src" / "mcx" / "webui"
@@ -42,3 +43,10 @@ def test_no_html_injection_sinks_in_app() -> None:
     js = (WEBUI / "app.js").read_text()
     for sink in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval("):
         assert sink not in js, sink
+
+
+def test_failed_to_fetch_is_named_as_daemon_down() -> None:
+    """Old UI toasted the raw TypeError message Failed to fetch when mcxd was down."""
+    script = Path(__file__).with_name("test_request_errors.mjs")
+    r = subprocess.run(["node", str(script)], cwd=script.parent, capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout + r.stderr

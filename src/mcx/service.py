@@ -16,6 +16,7 @@ from mcx.ai.assist import Assistant
 from mcx.ai.bot import Bot, Inbound
 from mcx.ai.llm import ChatModel
 from mcx.airtime import AirtimeGovernor, channel_packet_bytes, dm_packet_bytes, time_on_air
+from mcx.config import list_candidate_ports
 from mcx.db import Store
 from mcx.paths import Paths
 from mcx.radio.base import DeviceInfo, EventKind, RadioBackend, RadioError, RadioEvent, SelfInfo
@@ -92,37 +93,75 @@ class Service:
 
     # -- lifecycle ---------------------------------------------------------
     async def run(self) -> None:
+        """Keep the daemon alive: if no USB companion is present, idle and retry."""
         backoff = 2.0
+        attempts = 0
+        last_log = ""
+        last_ports = tuple(list_candidate_ports())
         while not self._stop.is_set():
             try:
                 await self._connect()
                 backoff = 2.0
+                attempts = 0
+                last_log = ""
                 stats_task = asyncio.create_task(self._stats_loop())
                 stop_wait = asyncio.create_task(self._stop.wait())
                 down_wait = asyncio.create_task(self._link_down.wait())
                 await asyncio.wait({stop_wait, down_wait}, return_when=asyncio.FIRST_COMPLETED)
-                for t in (stats_task, stop_wait, down_wait):
-                    t.cancel()
+                for task in (stats_task, stop_wait, down_wait):
+                    task.cancel()
             except (RadioError, cfg.ConfigError, OSError) as exc:
-                self.last_error = str(exc)
-                if "Errno 13" in self.last_error or isinstance(exc, PermissionError):
-                    self.last_error = (
-                        "permission denied opening the radio: add yourself to the serial group "
-                        "(uucp or dialout) and log in again, or run ./install.sh --with-udev"
-                    )
-                log.warning("radio unavailable: %s (retrying in %.0fs)", exc, backoff)
+                self.last_error = self._radio_error_message(exc)
+                attempts += 1
+                if self.last_error != last_log or attempts == 1 or attempts % 10 == 0:
+                    log.warning("radio offline: %s (retrying in %.0fs)", self.last_error, backoff)
+                    last_log = self.last_error
+                else:
+                    log.debug("radio still offline: %s (retrying in %.0fs)", self.last_error, backoff)
                 self.publish("status", self.status())
             except Exception as exc:
                 self.last_error = f"{type(exc).__name__}: {exc}"
                 log.exception("radio link failed")
+                self.publish("status", self.status())
             with contextlib.suppress(Exception):
                 await self.backend.disconnect()
             self.connected_at = None
             if self._stop.is_set():
                 break
+            woken = await self._wait_for_retry(backoff, last_ports)
+            if woken is not None:
+                last_ports = woken
+                backoff = 2.0
+                attempts = 0
+            else:
+                last_ports = tuple(list_candidate_ports())
+                backoff = min(backoff * 2, 60.0)
+
+    def _radio_error_message(self, exc: BaseException) -> str:
+        text = str(exc)
+        if "Errno 13" in text or isinstance(exc, PermissionError):
+            return (
+                "permission denied opening the radio: add yourself to the serial group "
+                "(uucp or dialout) and log in again, or run ./install.sh --with-udev"
+            )
+        if text.startswith("radio offline"):
+            return text
+        return f"radio offline: {text}"
+
+    async def _wait_for_retry(self, backoff: float, last_ports: tuple[str, ...]) -> tuple[str, ...] | None:
+        """Wait up to backoff seconds, but return early if a serial device appears or changes."""
+        deadline = self.clock() + backoff
+        while not self._stop.is_set():
+            remaining = deadline - self.clock()
+            if remaining <= 0:
+                return None
             with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(self._stop.wait(), timeout=backoff)
-            backoff = min(backoff * 2, 60.0)
+                await asyncio.wait_for(self._stop.wait(), timeout=min(2.0, remaining))
+            ports = tuple(list_candidate_ports())
+            if ports != last_ports:
+                log.info("serial devices changed: %s -> %s", last_ports or "none", ports or "none")
+                return ports
+        return None
 
     async def stop(self) -> None:
         self._stop.set()
@@ -313,7 +352,7 @@ class Service:
         if source == "bot" and not text.startswith(self.config.bot.tag):
             raise SendError("bot messages must carry the ai tag")
         if not self.backend.connected:
-            raise SendError("radio not connected")
+            raise SendError("radio offline: no USB companion is connected")
         now = int(self.clock())
         if kind == "dm":
             contact = self.store.contact_by_prefix(peer)
@@ -391,7 +430,7 @@ class Service:
 
     async def _request(self, what: str, call: Any, *args: Any) -> Any:
         if not self.backend.connected:
-            raise SendError("radio not connected")
+            raise SendError("radio offline: no USB companion is connected")
         self._spend(self._toa(REQUEST_PACKET_BYTES), "user", what)
         return await call(*args)
 

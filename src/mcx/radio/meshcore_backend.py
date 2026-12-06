@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import logging
 from typing import Any
 
-from meshcore import EventType, MeshCore
+from meshcore import EventType, MeshCore, SerialConnection
 
-from mcx.config import resolve_port
+from mcx.config import ConfigError, list_candidate_ports, resolve_port
 from mcx.radio.base import (
     Channel,
     Contact,
@@ -98,26 +99,58 @@ class MeshCoreSerialBackend:
         return self._mc
 
     async def connect(self) -> DeviceInfo:
-        port = resolve_port(self.port)
-        mc = await MeshCore.create_serial(
-            port, self.baudrate, default_timeout=self.command_timeout, only_error=True
+        # Probe without toggling DTR/RTS. MeshCore.create_serial inverts DTR when
+        # a port does not answer, which would reset a BLE companion on the same UART.
+        ports = list_candidate_ports() if self.port == "auto" else [resolve_port(self.port)]
+        if not ports:
+            raise ConfigError("radio offline: no USB serial device found (waiting for a companion radio)")
+        for port in ports:
+            try:
+                return await self._connect_port(port)
+            except (RadioError, TimeoutError, OSError) as exc:
+                log.debug("no USB companion on %s: %s", port, exc)
+        if len(ports) == 1:
+            raise RadioError(
+                "radio offline: no MeshCore USB companion answered on the serial port "
+                "(BLE companion firmware has no USB protocol; waiting)"
+            )
+        raise RadioError(
+            "radio offline: no MeshCore USB companion answered on any serial port "
+            "(BLE companion firmware has no USB protocol; waiting)"
         )
-        if mc is None:
-            raise RadioError(f"no MeshCore companion answered on {port}")
-        self._mc = mc
-        self._wire_events(mc)
-        info = _ok(await mc.commands.send_device_query(), "device query").payload
-        await mc.ensure_contacts()
-        await mc.start_auto_message_fetching()
-        await self._emit(EventKind.CONNECTED, {"port": port})
-        return DeviceInfo(
-            model=str(info.get("model", "")),
-            firmware=str(info.get("ver", "")),
-            firmware_build=str(info.get("fw_build", "")),
-            protocol=int(info.get("fw ver", 0)),
-            max_contacts=int(info.get("max_contacts", 0)),
-            max_channels=int(info.get("max_channels", 0)),
+
+    async def _connect_port(self, port: str) -> DeviceInfo:
+        connection = SerialConnection(port, self.baudrate, cx_dly=0.1, rts=False, dtr=False)
+        mc = MeshCore(
+            connection,
+            only_error=True,
+            default_timeout=min(self.command_timeout, 3.0),
+            auto_reconnect=False,
         )
+        try:
+            res = await mc.connect()
+            if res is None:
+                raise RadioError("no companion protocol")
+            info = _ok(await mc.commands.send_device_query(), "device query").payload
+            mc.default_timeout = self.command_timeout
+            self._mc = mc
+            self._wire_events(mc)
+            await mc.ensure_contacts()
+            await mc.start_auto_message_fetching()
+            await self._emit(EventKind.CONNECTED, {"port": port})
+            return DeviceInfo(
+                model=str(info.get("model", "")),
+                firmware=str(info.get("ver", "")),
+                firmware_build=str(info.get("fw_build", "")),
+                protocol=int(info.get("fw ver", 0)),
+                max_contacts=int(info.get("max_contacts", 0)),
+                max_channels=int(info.get("max_channels", 0)),
+            )
+        except BaseException:
+            self._mc = None
+            with contextlib.suppress(Exception):
+                await mc.disconnect()
+            raise
 
     def _wire_events(self, mc: MeshCore) -> None:
         async def on_dm(event: Any) -> None:

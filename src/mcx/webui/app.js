@@ -1,6 +1,7 @@
 // MeshCore for Omarchy web UI. Everything from the mesh is rendered as text
 // (never as HTML).
 import * as maplibregl from "./vendor/maplibre/maplibre-gl.mjs";
+import { describeRequestError } from "./errors.js";
 
 const state = {
   status: null,
@@ -31,16 +32,24 @@ function h(tag, attrs = {}, ...children) {
 const $ = (id) => document.getElementById(id);
 
 async function api(method, path, body) {
-  const res = await fetch(path, {
-    method,
-    headers: body ? { "Content-Type": "application/json" } : {},
-    body: body ? JSON.stringify(body) : undefined,
-    credentials: "same-origin",
-  });
+  let res;
+  try {
+    res = await fetch(path, {
+      method,
+      headers: body ? { "Content-Type": "application/json" } : {},
+      body: body ? JSON.stringify(body) : undefined,
+      credentials: "same-origin",
+    });
+  } catch (err) {
+    const wrapped = new Error(describeRequestError(err, null, 0));
+    wrapped.cause = err;
+    throw wrapped;
+  }
   const data = res.status === 204 ? null : await res.json().catch(() => null);
   if (!res.ok) {
-    const err = new Error((data && data.error) || `HTTP ${res.status}`);
+    const err = new Error(describeRequestError(null, data, res.status));
     err.status = res.status;
+    err.data = data;
     throw err;
   }
   return data;
@@ -99,7 +108,8 @@ function renderStatus() {
   const me = st.self || {};
   $("node-name").textContent = me.name || "MeshCore";
   const bits = [];
-  if (!st.connected) bits.push(st.last_error || "radio disconnected");
+  setRadioOnline(!!st.connected);
+  if (!st.connected) bits.push(st.last_error || "Radio offline");
   if (st.battery_mv) bits.push(`${(st.battery_mv / 1000).toFixed(2)} V`);
   if (st.noise_floor !== null && st.noise_floor !== undefined) bits.push(`noise ${st.noise_floor} dBm`);
   if (st.airtime) bits.push(`air ${st.airtime.duty_pct.toFixed(2)}%`);
@@ -108,7 +118,7 @@ function renderStatus() {
   const radio = me.radio || {};
   const dev = st.device || {};
   kv($("radio-info"), [
-    ["Link", st.connected ? "connected" : `disconnected${st.last_error ? ` (${st.last_error})` : ""}`],
+    ["Link", st.connected ? "connected" : `offline${st.last_error ? ` — ${st.last_error}` : ""}`],
     ["Device", dev.model ? `${dev.model}, firmware ${dev.firmware} (${dev.firmware_build})` : "—"],
     ["Node", me.name ? `${me.name} (${me.public_key_prefix}…)` : "—"],
     ["Radio", radio.freq_mhz ? `${radio.freq_mhz} MHz · BW ${radio.bw_khz} kHz · SF${radio.sf} · CR 4/${radio.cr}` : "—"],
@@ -225,6 +235,17 @@ function onMessage(m) {
   renderConversations();
 }
 
+function setRadioOnline(online) {
+  const note = $("radio-offline-note");
+  if (note) note.classList.toggle("hidden", online);
+  for (const id of ["btn-send", "btn-advert", "btn-advert-flood", "btn-refresh"]) {
+    const el = $(id);
+    if (!el) continue;
+    el.disabled = !online;
+    el.title = online ? "" : "Radio offline — plug in a USB companion to use this";
+  }
+}
+
 // ---- composer -------------------------------------------------------------
 let estimateTimer;
 function updateCounter() {
@@ -258,7 +279,7 @@ $("composer").addEventListener("submit", async (ev) => {
     updateCounter();
     onMessage(m);
   } catch (e) { toast(e.message, true); }
-  finally { $("btn-send").disabled = false; }
+  finally { $("btn-send").disabled = !(state.status && state.status.connected); }
 });
 async function aiCall(button, path, body, apply) {
   const label = button.textContent;
@@ -445,8 +466,18 @@ function connectSocket() {
   ws.onclose = () => { $("link-dot").className = "dot bad"; setTimeout(connectSocket, 3000); };
 }
 
-await refreshStatus();
-await Promise.all([loadContacts(), loadConversations()]);
+try {
+  await refreshStatus();
+  await Promise.all([loadContacts(), loadConversations()]);
+} catch (e) {
+  state.status = {
+    connected: false,
+    last_error: e.message || describeRequestError(e, e.data, e.status),
+    bot: { tag: "[ai]", enabled: false, active: false, killed: false, allow_contacts: [], allow_channels: [] },
+  };
+  renderStatus();
+  toast(state.status.last_error, true);
+}
 connectSocket();
 setInterval(refreshStatus, 60000);
 const firstChannel = state.channels.find((c) => !c.is_public) || state.channels[0];

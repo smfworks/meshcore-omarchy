@@ -9,6 +9,7 @@ Docs come last. Add a row below in the same change.
 
 | Rule | Enforced by | Proven by |
 | --- | --- | --- |
+| mcxd stays up with no USB companion; the UI never shows a raw "failed to fetch" | `Service.run` retries with backoff and wakes on new serial devices; DTR-safe probe (no `create_serial` invert); `describeRequestError` in the web UI | `test_service_stays_up_when_radio_is_missing`, `test_ai_draft_works_when_radio_is_offline`, `test_failed_to_fetch_is_named_as_daemon_down` |
 | The bot never transmits on the Public channel (by name or well-known key) | config validation, `Bot.decide`, re-check before send, `Service.send_text(source="bot")` | `tests/test_bot.py::test_never_answers_public_channel_even_if_allowlisted`, `tests/test_service.py::test_bot_can_never_send_on_public_channel`, `tests/test_config.py::test_public_channel_cannot_be_allowlisted` (each fails if its check is removed) |
 | The bot answers only allowlisted contacts/channels; off by default | `BotConfig.enabled = False`, `Bot.decide` | `tests/test_bot.py`, `tests/test_config.py::test_defaults_are_safe` |
 | Bot replies carry `[ai]`; tagged messages are never answered | `clean_model_output(tag=...)`, `Service.send_text` refuses untagged bot text, `Bot.decide` | `test_answers_allowlisted_dm_with_tag`, `test_never_answers_ai_tagged_messages`, `test_bot_messages_must_carry_tag` |

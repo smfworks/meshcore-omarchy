@@ -53,3 +53,14 @@ def test_save_and_load_round_trip(tmp_path: Path) -> None:
 def test_with_bot_validates() -> None:
     with pytest.raises(cfg.ConfigError):
         cfg.with_bot(cfg.Config(), allow_channels=("Public",))
+
+
+def test_resolve_port_auto_with_no_device(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(cfg, "list_candidate_ports", lambda: [])
+    with pytest.raises(cfg.ConfigError, match="radio offline"):
+        cfg.resolve_port("auto")
+
+
+def test_resolve_port_auto_picks_first_candidate(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(cfg, "list_candidate_ports", lambda: ["/dev/serial/by-id/usb-CP210-if00"])
+    assert cfg.resolve_port("auto").endswith("usb-CP210-if00")
