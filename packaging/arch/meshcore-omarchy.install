@@ -1,0 +1,13 @@
+# shellcheck shell=bash
+post_install() {
+  echo ":: MeshCore for Omarchy installed. As your user, run:"
+  echo "     systemctl --user enable --now mcxd"
+  echo "     mcx omarchy install --share /usr/share/meshcore-omarchy"
+  echo "     mcx maps download && mcx maps assets    # offline US map, ~20 GB"
+  udevadm control --reload 2>/dev/null || true
+}
+
+post_upgrade() {
+  echo ":: Restart the daemon to pick up the new version: systemctl --user restart mcxd"
+  udevadm control --reload 2>/dev/null || true
+}
