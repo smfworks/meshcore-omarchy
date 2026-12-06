@@ -13,7 +13,7 @@ PRIVATE_IP = re.compile(
 )
 HOME_PATH = re.compile(r"/home/(?!user\b|u\b)[a-z_][a-z0-9_-]*")
 LONG_HEX = re.compile(r"\b[0-9a-f]{64}\b")
-SKIP_SUFFIXES = {".mjs", ".png", ".svg", ".pbf"}
+SKIP_SUFFIXES = {".mjs", ".png", ".svg", ".pbf", ".jpg", ".jpeg", ".webp"}
 # Known, public 64-hex values: pinned checksums of third-party downloads.
 ALLOWED_HEX_FILES = {"src/mcx/maps/download.py", "src/mcx/maps/assets.py", "tests/test_webui.py", "uv.lock"}
 

@@ -1,3 +1,5 @@
+![MeshCore for Omarchy — off-grid mesh messaging, maps and local AI: a laptop running the mesh chat and map, a USB LoRa radio board, and a glowing mesh map of the United States](assets/hero.jpg)
+
 # MeshCore for Omarchy
 
 A desktop app for [MeshCore](https://github.com/meshcore-dev/MeshCore) LoRa mesh radios on
