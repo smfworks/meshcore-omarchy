@@ -5,10 +5,11 @@ from collections.abc import AsyncIterator
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
+from mcx import config as cfg
 from mcx.paths import Paths
 from mcx.service import Service
 from mcx.web import WebApp
-from tests.fakes import ALICE, FakeRadio
+from tests.fakes import ALICE, FakeModel, FakeRadio
 
 TOKEN = "t" * 43
 
@@ -103,3 +104,38 @@ async def test_login_can_deep_link_a_tab(client: TestClient) -> None:
     code = (await (await client.post("/api/login-code", headers=AUTH)).json())["code"]
     r = await client.get(f"/login?c={code}&tab=javascript:alert(1)", allow_redirects=False)
     assert r.headers["Location"] == "/"
+
+
+@pytest.fixture
+async def offline_client(paths: Paths) -> AsyncIterator[TestClient]:
+    radio = FakeRadio()  # never connected
+    service = Service(cfg.Config().validate(), paths, radio, FakeModel())
+    probe = TestServer(WebApp(service, paths, TOKEN, 0).build(), host="127.0.0.1")
+    await probe.start_server()
+    port = probe.port
+    await probe.close()
+    web = WebApp(service, paths, TOKEN, port)
+    client = TestClient(TestServer(web.build(), host="127.0.0.1", port=port))
+    await client.start_server()
+    yield client
+    await client.close()
+
+
+async def test_ai_draft_works_when_radio_is_offline(offline_client: TestClient) -> None:
+    # The old UI failed to fetch because the daemon was down. With the daemon up and
+    # no radio, assist must still return a draft.
+    status = await (await offline_client.get("/api/status", headers=AUTH)).json()
+    assert status["connected"] is False
+    r = await offline_client.post(
+        "/api/ai/draft",
+        headers=AUTH,
+        json={"kind": "channel", "peer": "1", "intent": "tell them we will be late"},
+    )
+    assert r.status == 200
+    body = await r.json()
+    assert body.get("text")
+    send = await offline_client.post(
+        "/api/send", headers=AUTH, json={"kind": "channel", "peer": "1", "text": "hi"}
+    )
+    assert send.status == 409
+    assert "radio offline" in (await send.json())["error"]

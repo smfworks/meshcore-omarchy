@@ -4,9 +4,11 @@ import asyncio
 
 import pytest
 
-from mcx.radio.base import EventKind
+from mcx import config as cfg
+from mcx.paths import Paths
+from mcx.radio.base import EventKind, RadioError
 from mcx.service import SendError, Service
-from tests.fakes import ALICE, FakeRadio
+from tests.fakes import ALICE, FakeModel, FakeRadio
 
 
 async def settle() -> None:
@@ -119,3 +121,39 @@ async def test_admin_requests_go_through_airtime_ledger(service: Service, radio:
     assert service.governor.used() > before
     with pytest.raises(SendError):
         await service.node_request("reboot", ALICE)
+
+
+class _MissingRadio(FakeRadio):
+    """Connect always fails, as when no USB companion is present."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.connect_calls = 0
+
+    async def connect(self):  # type: ignore[override]
+        self.connect_calls += 1
+        raise RadioError("no MeshCore USB companion answered on the serial port")
+
+
+async def test_service_stays_up_when_radio_is_missing(paths: Paths, model: FakeModel) -> None:
+    radio = _MissingRadio()
+    service = Service(cfg.Config().validate(), paths, radio, model)
+    task = asyncio.create_task(service.run())
+    try:
+        for _ in range(30):
+            await asyncio.sleep(0.02)
+            if radio.connect_calls and service.last_error:
+                break
+        assert radio.connect_calls == 1  # backoff is 2s; must not busy-loop
+        assert service.backend.connected is False
+        assert "radio offline" in service.last_error
+        assert service.status()["connected"] is False
+        with pytest.raises(SendError, match="radio offline"):
+            await service.send_text("channel", "1", "hi")
+        draft = await service.assistant.draft([], "say we are packing up", 140)
+        assert "packing" in draft.lower() or len(draft) > 0
+    finally:
+        await service.stop()
+        await asyncio.wait_for(task, timeout=2)
+        # A second connect must not have been issued in a tight loop after stop.
+        assert radio.connect_calls <= 2

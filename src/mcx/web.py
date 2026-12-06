@@ -97,10 +97,13 @@ class WebApp:
                 return _error("unauthorized", 401)
         try:
             response = await handler(request)
-        except (SendError, ValueError) as exc:
+        except SendError as exc:
+            status = 409 if str(exc).startswith("radio offline") else 400
+            return _error(str(exc), status)
+        except ValueError as exc:
             return _error(str(exc))
         except LLMUnavailable as exc:
-            return _error(f"local model unavailable: {exc}", 503)
+            return _error(f"The local model is offline: {exc}", 503)
         except RadioError as exc:
             return _error(str(exc), 502)
         except TimeoutError:

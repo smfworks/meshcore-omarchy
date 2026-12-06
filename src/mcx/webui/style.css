@@ -38,6 +38,7 @@ h3 { margin: 4px 0 8px; font-size: 14px; }
 .dot.bad { background: var(--bad); }
 #side { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
 #node { padding: 14px; border-bottom: 1px solid var(--line); }
+#radio-offline-note { margin: 8px 0 0; border-left-color: var(--warn); }
 #node .row { margin: 0 0 4px; font-size: 16px; }
 #tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 10px; border-bottom: 1px solid var(--line); }
 #tabs button { background: transparent; color: var(--muted); padding: 4px 9px; }

@@ -138,21 +138,35 @@ def with_bot(config: Config, **changes: Any) -> Config:
     return replace(config, bot=replace(config.bot, **changes)).validate()
 
 
+UART_TAGS = ("CP210", "CH34", "CH9102", "USB_JTAG", "Heltec", "RAK", "Silicon_Labs")
+
+
+def list_candidate_ports() -> list[str]:
+    """USB-UART device paths that might be a MeshCore companion, preferred first."""
+    found: list[str] = []
+    by_id = Path("/dev/serial/by-id")
+    if by_id.is_dir():
+        links = sorted(by_id.iterdir())
+        preferred = [link for link in links if any(tag in link.name for tag in UART_TAGS)]
+        found.extend(str(link) for link in (preferred or links))
+    if not found:
+        for pattern in ("ttyUSB*", "ttyACM*"):
+            found.extend(str(path) for path in sorted(Path("/dev").glob(pattern)))
+    seen: set[str] = set()
+    unique: list[str] = []
+    for path in found:
+        if path not in seen:
+            seen.add(path)
+            unique.append(path)
+    return unique
+
+
 def resolve_port(port: str) -> str:
     """Return a serial device path. ``auto`` picks a stable /dev/serial/by-id
     link for a USB-UART bridge, falling back to ttyUSB*/ttyACM*."""
     if port != "auto":
         return port
-    by_id = Path("/dev/serial/by-id")
-    if by_id.is_dir():
-        links = sorted(by_id.iterdir())
-        for link in links:
-            if any(tag in link.name for tag in ("CP210", "CH34", "CH9102", "USB_JTAG", "Heltec", "RAK")):
-                return str(link)
-        if links:
-            return str(links[0])
-    for pattern in ("ttyUSB*", "ttyACM*"):
-        found = sorted(Path("/dev").glob(pattern))
-        if found:
-            return str(found[0])
-    raise ConfigError("no serial radio found; plug it in or set radio.port")
+    found = list_candidate_ports()
+    if not found:
+        raise ConfigError("radio offline: no USB serial device found (waiting for a companion radio)")
+    return found[0]

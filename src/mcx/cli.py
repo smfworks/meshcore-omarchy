@@ -95,7 +95,7 @@ def cmd_status(client: Client, args: argparse.Namespace) -> int:
         return 0
     me = st.get("self") or {}
     radio = me.get("radio") or {}
-    link = "connected" if st["connected"] else "DISCONNECTED"
+    link = "connected" if st["connected"] else "offline"
     print(f"mcxd      running, radio {link}")
     if st.get("last_error"):
         print(f"error     {st['last_error']}")
