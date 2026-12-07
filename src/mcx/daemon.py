@@ -15,6 +15,9 @@ from aiohttp import web
 from mcx import __version__
 from mcx import config as cfg
 from mcx.ai.llm import LocalChatModel
+from mcx.flash.catalog import Catalog
+from mcx.flash.library import Library
+from mcx.flash.manager import Flasher
 from mcx.paths import default_paths
 from mcx.radio.meshcore_backend import MeshCoreSerialBackend
 from mcx.service import Service
@@ -32,7 +35,18 @@ async def serve() -> None:
     token = load_or_create_token(paths.token_file)
     backend = MeshCoreSerialBackend(config.radio.port, config.radio.baudrate, config.radio.command_timeout_s)
     service = Service(config, paths, backend, LocalChatModel(config.ai))
-    webapp = WebApp(service, paths, token, config.web.port)
+    library = Library(config.flash.library_path(paths.firmware_dir), "mcx")
+    library.ensure()
+    flasher = Flasher(
+        library=library,
+        catalog=Catalog(library),
+        radio=service,
+        publish=service.publish,
+        protected_ports=config.flash.protected_ports,
+        baud=config.flash.baud,
+        cli="mcx",
+    )
+    webapp = WebApp(service, paths, token, config.web.port, flasher)
     runner = web.AppRunner(webapp.build(), access_log=None)
     await runner.setup()
     site = web.TCPSite(runner, config.web.host, config.web.port)
@@ -48,6 +62,7 @@ async def serve() -> None:
     radio_task = asyncio.create_task(service.run())
     await stop.wait()
     log.info("stopping")
+    await flasher.close()
     await service.stop()
     radio_task.cancel()
     with contextlib.suppress(asyncio.CancelledError):

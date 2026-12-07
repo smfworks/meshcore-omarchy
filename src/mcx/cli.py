@@ -14,6 +14,7 @@ from typing import Any
 
 from mcx import __version__
 from mcx import config as cfg
+from mcx.flash import cli as flash_cli
 from mcx.paths import Paths, default_paths
 
 APP_NAME = "MeshCore"
@@ -412,6 +413,7 @@ def build_parser() -> argparse.ArgumentParser:
     default_share = str(Path.home() / ".local/share/mcx/share")
     om.add_argument("--share", default=default_share, help="installed share dir")
     om.add_argument("--no-bar", action="store_true", help="copy the widget but do not add it to the bar")
+    flash_cli.add_parser(sub, "mcx")
     return p
 
 
@@ -428,6 +430,7 @@ COMMANDS = {
     "node": cmd_node,
     "trace": cmd_trace,
     "bot": cmd_bot,
+    "flash": flash_cli.run,
 }
 
 
@@ -440,7 +443,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "omarchy":
             return cmd_omarchy(args)
         return COMMANDS[args.cmd](Client(paths), args)
-    except (DaemonError, cfg.ConfigError) as exc:
+    except (DaemonError, cfg.ConfigError, flash_cli.FlashCliError) as exc:
         print(f"mcx: {exc}", file=sys.stderr)
         return 1
 
