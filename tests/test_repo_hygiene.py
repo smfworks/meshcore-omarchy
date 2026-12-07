@@ -58,3 +58,57 @@ def test_no_node_keys_or_secrets() -> None:
         if LONG_HEX.search(p.read_text(errors="ignore").lower()):
             hits.append(rel)
     assert not hits, f"64-hex strings (node keys?) in {hits}; never commit a node's public or private key"
+
+
+# Every place the code deletes something, and why it may. A cleanup once ran
+# `rm -rf /tmp/tmp.*` and removed other programs' temp dirs. The rule: delete only a path
+# this code created and recorded (mkdtemp with a unique prefix, then that exact path).
+DELETE_SITES = {
+    "src/mcx/ai/bot.py": (1, "the bot's own kill file"),
+    "src/mcx/cli.py": (4, "the launcher, icon and plugin dir `mcx omarchy install` wrote"),
+    "src/mcx/daemon.py": (1, "the endpoint file this daemon wrote"),
+    "src/mcx/flash/fetch.py": (1, "the download file this call opened with O_EXCL"),
+    "src/mcx/flash/library.py": (3, "Library.scratch's own mkdtemp dir, add()'s staging dir, a build by id"),
+    "src/mcx/maps/assets.py": (2, "the assets staging dir and the assets dir it installs"),
+    "src/mcx/maps/download.py": (2, "the map download's own .part and temp files"),
+    "src/mcx/omarchy.py": (2, "the plugin dir `mcx omarchy install` wrote"),
+}
+DELETE_CALL = re.compile(r"rmtree\(|\.unlink\(|os\.remove\(|os\.unlink\(|\.rmdir\(")
+GLOB_DELETE = re.compile(
+    r"(?:glob|iglob|rglob)\(.*(?:rmtree|unlink|remove)\(|(?:rmtree|unlink|remove)\(.*glob\("
+)
+SHELL_RM = re.compile(r"(?:^|[;&|(]\s*)rm\s+(?P<args>[^#\n]*)")
+# Globs are allowed only inside a directory the script itself owns, named here.
+SHELL_GLOB_OK = {("packaging/arch/PKGBUILD", '"$pkgdir$venv"/bin/activate*')}
+
+
+def test_deletes_only_exact_recorded_paths() -> None:
+    fix = (
+        "delete only a path this code created and recorded: use Library.scratch() (mkdtemp + exact "
+        "rmtree) or unlink the exact file you made, never a glob; then add the site to DELETE_SITES with why"
+    )
+    counts: dict[str, int] = {}
+    problems = []
+    for p in tracked_files():
+        rel = str(p.relative_to(ROOT))
+        text = p.read_text(errors="ignore")
+        if rel.startswith("src/") and p.suffix == ".py":
+            n = len(DELETE_CALL.findall(text))
+            if n:
+                counts[rel] = n
+            problems += [
+                f"{rel}: glob-driven delete" for line in text.splitlines() if GLOB_DELETE.search(line)
+            ]
+        if p.suffix == ".sh" or p.name == "PKGBUILD":
+            for line in text.splitlines():
+                for m in SHELL_RM.finditer(line):
+                    args = m.group("args")
+                    unquoted = re.sub(r'"[^"]*"|\'[^\']*\'', "", args)
+                    if re.search(r"[*?\[]", unquoted) and (rel, args.split()[-1]) not in SHELL_GLOB_OK:
+                        problems.append(f"{rel}: rm with a glob: {line.strip()}")
+                    if "/tmp" in args:
+                        problems.append(f"{rel}: rm under /tmp: {line.strip()}")
+    expected = {k: v[0] for k, v in DELETE_SITES.items()}
+    if counts != expected:
+        problems.append(f"delete sites changed: found {counts}, DELETE_SITES lists {expected}")
+    assert not problems, f"{problems}; {fix}"
